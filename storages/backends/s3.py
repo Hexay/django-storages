@@ -124,12 +124,6 @@ class S3File(CompressedFileMixin, File):
         self.name = name[len(self._storage.location) :].lstrip("/")
         self._mode = mode
         self.obj = storage.bucket.Object(name)
-        if "w" not in mode:
-            # Force early RAII-style exception if object does not exist
-            params = _filter_download_params(
-                self._storage.get_object_parameters(self.name)
-            )
-            self.obj.load(**params)
         self._closed = False
         self._file = None
         self._parts = None
@@ -139,6 +133,19 @@ class S3File(CompressedFileMixin, File):
         # for files larger than this.
         self.buffer_size = buffer_size or setting("AWS_S3_FILE_BUFFER_SIZE", 5242880)
         self._reset_file_properties()
+        # Force early RAII-style exception if object does not exist
+        if "r" in mode:
+            self._get_file()
+        elif "w" not in mode:
+            self._load_metadata()
+
+    def _get_download_params(self):
+        return _filter_download_params(self._storage.get_object_parameters(self.name))
+
+    def _load_metadata(self):
+        # obj would load it on its own, but without the params that SSE-C needs
+        if self.obj.meta.data is None:
+            self.obj.load(**self._get_download_params())
 
     def _reset_file_properties(self):
         self._multipart = None
@@ -161,6 +168,7 @@ class S3File(CompressedFileMixin, File):
 
     @property
     def size(self):
+        self._load_metadata()
         return self.obj.content_length
 
     @property
@@ -176,13 +184,14 @@ class S3File(CompressedFileMixin, File):
             )
             if "r" in self._mode:
                 self._is_dirty = False
-                params = _filter_download_params(
-                    self._storage.get_object_parameters(self.name)
-                )
                 self.obj.download_fileobj(
-                    self._file, ExtraArgs=params, Config=self._storage.transfer_config
+                    self._file,
+                    ExtraArgs=self._get_download_params(),
+                    Config=self._storage.transfer_config,
                 )
                 self._file.seek(0)
+                if self._storage.gzip:
+                    self._load_metadata()
                 if self._storage.gzip and self.obj.content_encoding == "gzip":
                     self._file = self._decompress_file(mode=self._mode, file=self._file)
                 elif "b" not in self._mode:

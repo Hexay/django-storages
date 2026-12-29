@@ -1069,8 +1069,8 @@ class S3FileTests(TestCase):
 
     def test_gzipped_file_has_no_fileno(self):
         self.storage.gzip = True
+        self.storage.bucket.Object.return_value.content_encoding = "gzip"
         f = s3.S3File("test", "rb", self.storage)
-        f.obj.content_encoding = "gzip"
         self.assertFalse(hasattr(f, "fileno"))
 
     def test_loading_ssec(self):
@@ -1078,13 +1078,14 @@ class S3FileTests(TestCase):
         self.storage.get_object_parameters = lambda name: params
 
         filtered = {"SSECustomerKey": "xyz"}
+        self.storage.bucket.Object.return_value.meta.data = None
         f = s3.S3File("test", "r", self.storage)
-        f.obj.load.assert_called_once_with(**filtered)
-
-        f.file
         f.obj.download_fileobj.assert_called_once_with(
             mock.ANY, ExtraArgs=filtered, Config=self.storage.transfer_config
         )
+
+        f.size
+        f.obj.load.assert_called_once_with(**filtered)
 
     def test_closed(self):
         with s3.S3File("test", "wb", self.storage) as f:
@@ -1257,6 +1258,22 @@ class S3StorageTestsWithMoto(TestCase):
 
         with file.open("rb"):
             self.assertEqual(file.read(), b"line1\nline2\n")
+
+    def test_open_read_sends_one_head_request(self):
+        self.storage.save("file.txt", ContentFile(b"content"))
+        requests = []
+        self.storage.connection.meta.client.meta.events.register(
+            "before-call.s3", lambda model, **kwargs: requests.append(model.name)
+        )
+
+        with self.storage.open("file.txt") as file:
+            self.assertEqual(file.read(), b"content")
+            self.assertEqual(requests, ["HeadObject", "GetObject"])
+            self.assertEqual(file.size, 7)
+
+    def test_open_missing_file(self):
+        with self.assertRaises(FileNotFoundError):
+            self.storage.open("missing.txt")
 
 
 class TestBackwardsNames(TestCase):

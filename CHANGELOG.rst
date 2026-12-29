@@ -81,8 +81,10 @@ S3
 - Fix gzipped files being corrupted when served with ``FileResponse`` (`#1579`_)
 - Add ``querystring_auth`` to ``url()`` to choose whether a single URL is signed (`#1536`_)
 - Fix ``'``, ``(``, ``)``, ``!`` and ``*`` not being encoded in URLs when ``custom_domain`` is set (`#600`_)
+- Download files when they are opened instead of on the first read, which saves a ``HEAD`` request (`#1407`_)
 
 .. _#600: https://github.com/jschneier/django-storages/issues/600
+.. _#1407: https://github.com/jschneier/django-storages/issues/1407
 .. _#1598: https://github.com/jschneier/django-storages/pull/1598
 .. _#1565: https://github.com/jschneier/django-storages/pull/1565
 .. _#1475: https://github.com/jschneier/django-storages/pull/1475
